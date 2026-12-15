@@ -1,8 +1,8 @@
 {
-  "name": "pottery-atlas",
+  "name": "harvest-waitlist",
   "private": true,
   "version": "1.0.0",
-  "description": "iPhone-first pottery studio catalogue for Cloudflare Workers",
+  "description": "Marlborough harvest orders and produce waitlists",
   "type": "module",
   "scripts": {
     "dev": "wrangler dev",
