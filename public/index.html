@@ -61,7 +61,8 @@ p{margin:7px 0 12px;color:#52665f;font-size:14px}article{overflow-wrap:anywhere}
 <select id="filter" aria-label="Filter status"><option>All statuses</option><option>Waiting</option><option>Placed</option><option>Filled</option></select></div>
 <div id="orders"></div>
 <details id="archive"><summary id="archiveTitle">Removed customers</summary><p>Restore a customer as Waiting, keeping their original contact details, quantity and price.</p><div id="removed"></div></details>
-<details id="development"><summary>Development queue <span id="devCount"></span></summary>
+<details><summary>Chat-managed development queue</summary><p>Canonical backlog from GitHub. Changes made through chat appear after the next deployment.</p><div id="canonicalDev"></div><p><a href="https://github.com/Archil3s/pottery-atlas/blob/main/DEVELOPMENT_QUEUE.md">View current GitHub backlog</a></p></details>
+<details id="development"><summary>Personal development notes <span id="devCount"></span></summary>
 <p>Track planned improvements. Tasks are saved in this browser and included in backups.</p>
 <form id="devForm" class="row"><input id="devTask" required placeholder="New development task"><button>Add task</button></form><div id="devList"></div></details>
 <details><summary>Backup and restore</summary>
@@ -147,7 +148,10 @@ const cents=s=>s===''?null:Math.round(Number(s)*100)
 function preview(){el('total').textContent=val('qty')===''?'Quantity TBC':'Order total · '+money(cost({qty:val('qty')===''?null:+val('qty'),price:cents(val('price'))}))}
 const defaultDevTasks=['Connect Cloudflare D1 database','Synchronise customer records across devices','Migrate existing browser records to D1','Verify Cloudflare deployment and authentication','Add harvest stock and availability tracking','Add sales and payment reporting']
 function devTasks(d){return d.devTasks??defaultDevTasks.map(title=>({title,done:false}))}
+const canonicalTasks=[{"done":false,"title":"DEV-001 — Verify Cloudflare deployment and authentication (high)"},{"done":false,"title":"DEV-002 — Connect Cloudflare D1 database (high)"},{"done":false,"title":"DEV-003 — Migrate existing browser records to D1 (high; depends on DEV-002)"},{"done":false,"title":"DEV-004 — Synchronise customer records across devices (high; depends on DEV-002)"},{"done":true,"title":"DEV-007 — Display chat-managed development backlog on website"},{"done":true,"title":"DEV-006 — Sales and payment reporting, automatic stock deduction"},{"done":true,"title":"DEV-005 — Harvest stock counts and outstanding demand comparison"}];
 function renderDev(){
+ const canonical=el('canonicalDev');canonical.replaceChildren();for(const task of canonicalTasks){const p=document.createElement('p');p.textContent=(task.done?'Implemented · ':'Pending · ')+task.title;canonical.append(p)}
+
  const tasks=devTasks(data),root=el('devList');root.replaceChildren()
  el('devCount').textContent='('+tasks.filter(t=>t.done).length+'/'+tasks.length+' done)'
  tasks.forEach((t,i)=>{const row=document.createElement('div'),label=document.createElement('label'),cb=document.createElement('input');row.className='row';cb.type='checkbox';cb.checked=t.done;cb.style.cssText='display:inline;width:auto;margin-right:8px';cb.onchange=()=>save((_,d)=>{d.devTasks=devTasks(d);d.devTasks[i].done=cb.checked});label.append(cb,document.createTextNode(t.title));if(t.done)label.style.textDecoration='line-through';row.append(label,action('Remove',()=>save((_,d)=>{d.devTasks=devTasks(d);d.devTasks.splice(i,1)})));root.append(row)})
