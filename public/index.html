@@ -238,15 +238,18 @@ request.onsuccess=()=>{
  const read=db.transaction('harvest').objectStore('harvest').get(1)
  read.onerror=()=>report(read.error)
  read.onsuccess=()=>{
- data=read.result??{version:1,revision:0,crops:crops.map((_,i)=>({price:null,unit:i===4?'each':'punnet',rows:[]}))}
- if(!data.seededKamo20261216){
+ data=read.result??{version:1,revision:0,crops:crops.map((_,i)=>({price:i===4?300:null,unit:i===4?'each':'punnet',rows:[]}))}
+ if(!data.seededKamo20261216 || !data.kamoPrice30020261216){
  const next=structuredClone(data),c=next.crops[4]
  const seeds=[['Reuben',4,''],['Phillipa',6,'Small'],['Janet',6,'Small; before Christmas lunch'],['Grey',5,'Large']]
- for(const [name,qty,notes] of seeds){
+ c.price=300;c.unit='each'
+ if(!next.seededKamo20261216)for(const [name,qty,notes] of seeds){
   const existing=c.rows.find(r=>r.name.trim().toLowerCase().split(/\s+/)[0]===name.toLowerCase())
   if(!existing)c.rows.push({name,qty,notes,price:c.price,unit:'each',status:'Waiting',added:'2026-12-16',placed:'',filled:''})
   else if(!existing.notes&&notes)existing.notes=notes
  }
+ for(const r of c.rows)if(seeds.some(([name])=>r.name.trim().toLowerCase().split(/\s+/)[0]===name.toLowerCase()))r.price=300
+ next.kamoPrice30020261216=true
  next.seededKamo20261216=true
  next.revision=data.revision+1
  validate(next)
