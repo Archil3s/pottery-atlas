@@ -11,6 +11,8 @@ Canonical development backlog managed through chat. Add requests here without im
 
 ## Implemented — live deployment unverified
 
+- [x] DEV-007 — Display chat-managed development backlog on website
+
 - [x] DEV-006 — Sales and payment reporting, automatic stock deduction
 
 - [x] DEV-005 — Harvest stock counts and outstanding demand comparison
