@@ -35,7 +35,7 @@ p{margin:7px 0 12px;color:#52665f;font-size:14px}article{overflow-wrap:anywhere}
 <form id="form">
 <label>Customer name<input id="customer" required pattern=".*\S.*"></label>
 <div class="row">
-<label>Quantity<input id="qty" type="number" required min=".001" step=".001" value="1" inputmode="decimal"></label>
+<label>Quantity<input id="qty" type="number" placeholder="TBC" min=".001" step=".001" value="1" inputmode="decimal"></label>
 <label>Unit price (NZ$)<input id="price" type="number" min="0" step=".01" inputmode="decimal" placeholder="Unpriced"></label>
 <label>Unit<select id="measure"></select></label>
 </div>
@@ -49,7 +49,7 @@ p{margin:7px 0 12px;color:#52665f;font-size:14px}article{overflow-wrap:anywhere}
 <button type="button" id="cancel">Reset</button>
 </form></details>
 <details><summary>Upload a list of customers</summary>
-<p>For the selected crop, enter one name per line or upload a text or CSV file. Optional columns are quantity and unit price. Omitted values use 1 and the saved price.</p>
+<p>For the selected crop, enter one name per line or upload a text or CSV file. Optional columns are quantity and unit price. Use TBC for unknown quantities. Omitted values use 1 and the saved price.</p>
 <input type="file" id="file" accept=".csv,.txt">
 <label>Name, quantity, price<textarea rows="4" id="batch" placeholder="Alex,2,5.50"></textarea></label>
 <button id="import">Add to queue</button></details>
@@ -69,7 +69,7 @@ const crops=['Raspberries','Strawberries','Blueberries','Blackberries','Kamo kam
 const statuses=['Waiting','Placed','Filled']
 const money=cents=>cents===null?'Unpriced':'$'+(cents/100).toFixed(2)
 const today=()=>new Intl.DateTimeFormat('sv-SE',{timeZone:'Pacific/Auckland'}).format(new Date())
-const cost=r=>r.price===null?null:Math.round(r.qty*r.price)
+const cost=r=>r.qty===null?null:r.price===null?null:Math.round(r.qty*r.price)
 const units=Array.from(el('unit').options,o=>o.value)
 el('measure').innerHTML=el('unit').innerHTML
 let db,data,index=0,editing=null
@@ -84,7 +84,7 @@ function validate(d){
   for(const r of [c,...c.rows]){
    check(units.includes(r.unit)&&(r.price===null||Number.isSafeInteger(r.price)&&r.price>=0),'Check unit and price')
    if(r===c)continue
-   check(typeof r.name==='string'&&r.name.trim()&&Number.isFinite(r.qty)&&r.qty>0&&r.qty<=1000000 && Math.abs(Math.round(r.qty*1000)-r.qty*1000)<1e-7 && (r.price===null||Number.isSafeInteger(cost(r))),'Check names and quantities')
+   check(typeof r.name==='string'&&r.name.trim()&&(r.qty===null?r.status==="Waiting":Number.isFinite(r.qty)&&r.qty>0&&r.qty<=1000000 && Math.abs(Math.round(r.qty*1000)-r.qty*1000)<1e-7) && (r.price===null||Number.isSafeInteger(cost(r))),'Check names and quantities')
    check(statuses.includes(r.status)&&validDate(r.added)&&(r.status==='Waiting'?r.placed==='':validDate(r.placed))&&(r.status==='Filled'?validDate(r.filled)&&r.filled>=r.placed:r.filled===''),'Check placed and filled dates')
   }
  }
@@ -113,7 +113,7 @@ function reset(r){
  el('title').textContent=r?'Edit request':'New request'
  el('submit').textContent=r?'Save changes':'Add to waitlist'
  el('customer').value=r?.name??''
- el('qty').value=r?.qty??1
+ el('qty').value=r?r.qty??'':1
  const source=r??crop()
  el('price').value=source.price===null?'':source.price/100
  el('measure').value=source.unit
@@ -130,7 +130,7 @@ function dates(){
  el('filled').value=s==='Filled'?val('filled')||today():''
 }
 const cents=s=>s===''?null:Math.round(Number(s)*100)
-function preview(){el('total').textContent='Order total · '+money(cost({qty:+val('qty'),price:cents(val('price'))}))}
+function preview(){el('total').textContent=val('qty')===''?'Quantity TBC':'Order total · '+money(cost({qty:val('qty')===''?null:+val('qty'),price:cents(val('price'))}))}
 function render(){
  el('crops').replaceChildren()
  data.crops.forEach((c,i)=>{
@@ -158,9 +158,9 @@ function list(){
   if((el('filter').selectedIndex&&r.status!==val('filter'))||!r.name.toLowerCase().includes(val('search').toLowerCase()))return
   const a=document.createElement('article'),name=document.createElement('strong'),p=document.createElement('p'),buttons=document.createElement('div')
   name.textContent=r.name+' · '+r.status
-  p.textContent=r.qty+' '+r.unit+' × '+money(r.price)+' · '+money(cost(r))+' | Added '+r.added+(r.placed?' · Placed '+r.placed:'')+(r.filled?' · Filled '+r.filled:'')
+  p.textContent=r.qty===null?'Quantity TBC · '+money(r.price)+' per unit · Added '+r.added:r.qty+' '+r.unit+' × '+money(r.price)+' · '+money(cost(r))+' | Added '+r.added+(r.placed?' · Placed '+r.placed:'')+(r.filled?' · Filled '+r.filled:'')
   buttons.className='row'
-  if(!r.filled)buttons.append(action(r.placed?'Mark filled':'Place order',()=>save(c=>{
+  if(!r.filled&&r.qty!==null)buttons.append(action(r.placed?'Mark filled':'Place order',()=>save(c=>{
    const row=c.rows[i]
    if(row.placed){row.status='Filled';row.filled=today()}else{row.status='Placed';row.placed=today()}
   })))
@@ -178,8 +178,9 @@ el('save').onclick=()=>{
 }
 el('form').onsubmit=e=>{
  e.preventDefault()
+ check(val('qty')||val('status')==='Waiting','Enter quantity before placing an order')
  save(c=>{
- const r={added:editing?.added??today(),name:val('customer').trim(),qty:+val('qty'),price:cents(val('price')),unit:val('measure'),status:val('status'),placed:val('placed'),filled:val('filled')}
+ const r={added:editing?.added??today(),name:val('customer').trim(),qty:val('qty')===''?null:+val('qty'),price:cents(val('price')),unit:val('measure'),status:val('status'),placed:val('placed'),filled:val('filled')}
  if(editing)c.rows[crop().rows.indexOf(editing)]=r
  else c.rows.push(r)
  })
@@ -192,10 +193,10 @@ el('import').onclick=()=>{
  const rows=[]
  for(const line of val('batch').split(/\r?\n/)){
   if(!line.trim()||/^name,\s*quantity,\s*price$/i.test(line.trim()))continue
-  const match=line.trim().match(/^(?:"((?:[^"]|"")+)"|([^",]+))(?:,\s*(\d*\.?\d{1,3}|\d+)?)?(?:,\s*(\d+(?:\.\d{1,2})?)?)?$/)
+  const match=line.trim().match(/^(?:"((?:[^"]|"")+)"|([^",]+))(?:,\s*(TBC|\d*\.?\d{1,3}|\d+)?)?(?:,\s*(\d+(?:\.\d{1,2})?)?)?$/)
   check(match,'Check row '+(rows.length+1)+'. Use name, quantity, price.')
   const [_,quoted,name,q,p]=match
-  rows.push({name:(quoted||name).replaceAll('""','"').trim(),qty:q?+q:1,price:p?cents(p):crop().price,unit:crop().unit,status:'Waiting',added:today(),placed:'',filled:''})
+  rows.push({name:(quoted||name).replaceAll('""','"').trim(),qty:q==='TBC'?null:q?+q:1,price:p?cents(p):crop().price,unit:crop().unit,status:'Waiting',added:today(),placed:'',filled:''})
  }
  check(rows.length,'Enter at least one name')
  if(confirm('Add '+rows.length+' requests for '+crops[index]+'?'))save(c=>c.rows.push(...rows))
