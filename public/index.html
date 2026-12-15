@@ -34,6 +34,7 @@ p{margin:7px 0 12px;color:#52665f;font-size:14px}article{overflow-wrap:anywhere}
 <details id="entry" open><summary id="title">New request</summary>
 <form id="form">
 <label>Customer name<input id="customer" required pattern=".*\S.*"></label>
+<label>Size / notes<input id="notes" placeholder="Optional size or collection notes"></label>
 <div class="row">
 <label>Quantity<input id="qty" type="number" placeholder="TBC" min=".001" step=".001" value="1" inputmode="decimal"></label>
 <label>Unit price (NZ$)<input id="price" type="number" min="0" step=".01" inputmode="decimal" placeholder="Unpriced"></label>
@@ -113,6 +114,7 @@ function reset(r){
  el('title').textContent=r?'Edit request':'New request'
  el('submit').textContent=r?'Save changes':'Add to waitlist'
  el('customer').value=r?.name??''
+ el('notes').value=r?.notes??''
  el('qty').value=r?r.qty??'':1
  const source=r??crop()
  el('price').value=source.price===null?'':source.price/100
@@ -159,6 +161,7 @@ function list(){
   const a=document.createElement('article'),name=document.createElement('strong'),p=document.createElement('p'),buttons=document.createElement('div')
   name.textContent=r.name+' · '+r.status
   p.textContent=r.qty===null?'Quantity TBC · '+money(r.price)+' per unit · Added '+r.added:r.qty+' '+r.unit+' × '+money(r.price)+' · '+money(cost(r))+' | Added '+r.added+(r.placed?' · Placed '+r.placed:'')+(r.filled?' · Filled '+r.filled:'')
+  if(r.notes){const note=document.createElement('p');note.textContent=r.notes;a.append(note)}
   buttons.className='row'
   if(!r.filled&&r.qty!==null)buttons.append(action(r.placed?'Mark filled':'Place order',()=>save(c=>{
    const row=c.rows[i]
@@ -180,7 +183,7 @@ el('form').onsubmit=e=>{
  e.preventDefault()
  check(val('qty')||val('status')==='Waiting','Enter quantity before placing an order')
  save(c=>{
- const r={added:editing?.added??today(),name:val('customer').trim(),qty:val('qty')===''?null:+val('qty'),price:cents(val('price')),unit:val('measure'),status:val('status'),placed:val('placed'),filled:val('filled')}
+ const r={added:editing?.added??today(),name:val('customer').trim(),notes:val('notes').trim(),qty:val('qty')===''?null:+val('qty'),price:cents(val('price')),unit:val('measure'),status:val('status'),placed:val('placed'),filled:val('filled')}
  if(editing)c.rows[crop().rows.indexOf(editing)]=r
  else c.rows.push(r)
  })
@@ -233,7 +236,22 @@ request.onsuccess=()=>{
  read.onerror=()=>report(read.error)
  read.onsuccess=()=>{
  data=read.result??{version:1,revision:0,crops:crops.map((_,i)=>({price:null,unit:i===4?'each':'punnet',rows:[]}))}
- render();document.querySelector('main').hidden=false
+ if(!data.seededKamo20261216){
+ const next=structuredClone(data),c=next.crops[4]
+ const seeds=[['Reuben',4,''],['Phillipa',6,'Small'],['Janet',6,'Small; before Christmas lunch'],['Grey',5,'Large']]
+ for(const [name,qty,notes] of seeds){
+  const existing=c.rows.find(r=>r.name.trim().toLowerCase().split(/\s+/)[0]===name.toLowerCase())
+  if(!existing)c.rows.push({name,qty,notes,price:c.price,unit:'each',status:'Waiting',added:'2026-12-16',placed:'',filled:''})
+  else if(!existing.notes&&notes)existing.notes=notes
+ }
+ next.seededKamo20261216=true
+ next.revision=data.revision+1
+ validate(next)
+ const tx=db.transaction('harvest','readwrite'),store=tx.objectStore('harvest'),current=store.get(1)
+ current.onsuccess=()=>{if((current.result?.revision??0)!==data.revision){tx.abort();return}store.put(next,1)}
+ tx.oncomplete=()=>{data=next;index=4;render();document.querySelector('main').hidden=false}
+ tx.onabort=()=>report(Error('Could not initialise waitlist. Reload to retry.'))
+ }else{index=4;render();document.querySelector('main').hidden=false}
  }
 }
 </script>
