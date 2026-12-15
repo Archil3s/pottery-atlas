@@ -60,6 +60,9 @@ p{margin:7px 0 12px;color:#52665f;font-size:14px}article{overflow-wrap:anywhere}
 <select id="filter" aria-label="Filter status"><option>All statuses</option><option>Waiting</option><option>Placed</option><option>Filled</option></select></div>
 <div id="orders"></div>
 <details id="archive"><summary id="archiveTitle">Removed customers</summary><p>Restore a customer as Waiting, keeping their original contact details, quantity and price.</p><div id="removed"></div></details>
+<details id="development"><summary>Development queue <span id="devCount"></span></summary>
+<p>Track planned improvements. Tasks are saved in this browser and included in backups.</p>
+<form id="devForm" class="row"><input id="devTask" required placeholder="New development task"><button>Add task</button></form><div id="devList"></div></details>
 <details><summary>Backup and restore</summary>
 <p>Only saved in this browser. Clearing site data removes your list. Keep backups private. They include every crop, customer and photo.</p>
 <button id="backup">Download backup</button>
@@ -136,7 +139,15 @@ function dates(){
 }
 const cents=s=>s===''?null:Math.round(Number(s)*100)
 function preview(){el('total').textContent=val('qty')===''?'Quantity TBC':'Order total · '+money(cost({qty:val('qty')===''?null:+val('qty'),price:cents(val('price'))}))}
-function render(){
+const defaultDevTasks=['Connect Cloudflare D1 database','Synchronise customer records across devices','Migrate existing browser records to D1','Verify Cloudflare deployment and authentication','Add harvest stock and availability tracking','Add sales and payment reporting']
+function devTasks(d){return d.devTasks??defaultDevTasks.map(title=>({title,done:false}))}
+function renderDev(){
+ const tasks=devTasks(data),root=el('devList');root.replaceChildren()
+ el('devCount').textContent='('+tasks.filter(t=>t.done).length+'/'+tasks.length+' done)'
+ tasks.forEach((t,i)=>{const row=document.createElement('div'),label=document.createElement('label'),cb=document.createElement('input');row.className='row';cb.type='checkbox';cb.checked=t.done;cb.style.cssText='display:inline;width:auto;margin-right:8px';cb.onchange=()=>save((_,d)=>{d.devTasks=devTasks(d);d.devTasks[i].done=cb.checked});label.append(cb,document.createTextNode(t.title));if(t.done)label.style.textDecoration='line-through';row.append(label,action('Remove',()=>save((_,d)=>{d.devTasks=devTasks(d);d.devTasks.splice(i,1)})));root.append(row)})
+}
+el('devForm').onsubmit=e=>{e.preventDefault();const title=val('devTask').trim();if(!title)return;save((_,d)=>{d.devTasks=devTasks(d);d.devTasks.push({title,done:false})});el('devTask').value=''}
+function render(){renderDev();
  el('crops').replaceChildren()
  data.crops.forEach((c,i)=>{
   const b=action(crops[i],()=>{if(i!==index){index=i;render()}})
@@ -232,7 +243,7 @@ el('restore').onchange=async e=>{
  if(!e.target.files.length)return
  const d=JSON.parse(await e.target.files[0].text())
  validate(d)
- if(confirm('Replace every crop and request with this backup?'))save((c,next)=>next.crops=d.crops)
+ if(confirm('Replace every crop and request with this backup?'))save((c,next)=>{next.crops=d.crops;next.devTasks=devTasks(d)})
 }
 window.onerror=(msg,url,line,col,error)=>report(error||Error(msg))
 window.onunhandledrejection=e=>report(e.reason)
