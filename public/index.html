@@ -23,7 +23,7 @@ p{margin:7px 0 12px;color:#52665f;font-size:14px}article{overflow-wrap:anywhere}
 <nav id="crops" aria-label="Produce"></nav>
 <section>
 <h2 id="heading"></h2>
-<div class="row"><label>Available stock<input id="stock" type="number" min="0" step=".001" inputmode="decimal" placeholder="Not counted"></label><button id="saveStock">Update stock</button></div><p id="stockSummary"></p>
+<div class="row"><label>Available stock<input id="stock" type="number" min="0" step=".001" inputmode="decimal" placeholder="Not counted"></label><button id="saveStock">Update stock</button></div><p id="stockSummary"></p><p>Stock is deducted when an order is filled. Reopening a filled order restores its deducted stock.</p><section id="salesSummary"></section>
 <div class="row">
 <label>Price per unit (NZ$)<input id="rate" type="number" min="0" step=".01" inputmode="decimal" placeholder="Unpriced"></label>
 <label>Sell by<select id="unit"><option>punnet</option><option>each</option><option>kg</option><option>bag</option></select></label>
@@ -110,6 +110,11 @@ function save(change){
  tx.onabort=()=>report(Error('Could not save. Check device space or reload if another tab changed the list.'))
  tx.oncomplete=()=>{data=next;el('notice').textContent='';render()}
 }
+function adjustStock(c,row,previous){
+ const old=previous?.stockDeducted??0;
+ const desired=row.status==='Filled'&&c.stock!=null?row.qty??0:0;
+ if(c.stock!=null){check(row.unit===c.unit||desired===0,'Order unit must match stock unit');check(c.stock+old>=desired,'Insufficient available stock');c.stock=Math.round((c.stock+old-desired)*1000)/1000;row.stockDeducted=desired}else{row.stockDeducted=0}
+}
 function action(label,fn){
  const b=document.createElement('button')
  b.textContent=label;b.onclick=fn;return b
@@ -160,6 +165,7 @@ function render(){renderDev();
   el('crops').append(b)
  })
  el('heading').textContent=crops[index]
+ const sales=crop().rows.filter(r=>r.status==='Filled');const paid=sales.filter(r=>r.paid).reduce((s,r)=>s+(cost(r)??0),0),unpaid=sales.filter(r=>!r.paid).reduce((s,r)=>s+(cost(r)??0),0);el('salesSummary').textContent='Sales · '+money(paid+unpaid)+' | Paid '+money(paid)+' | Unpaid '+money(unpaid)+' | '+sales.filter(r=>cost(r)===null).length+' unpriced filled orders'
  el('stock').value=crop().stock??''
  const demand=crop().rows.filter(r=>!r.removed&&r.status!=='Filled').reduce((s,r)=>s+(r.qty??0),0)
  const unknown=crop().rows.filter(r=>!r.removed&&r.status!=='Filled'&&r.qty===null).length
@@ -186,15 +192,17 @@ function list(){
   buttons.className='row'
   if(!r.filled&&r.qty!==null)buttons.append(action(r.placed?'Mark filled':'Place order',()=>save(c=>{
    const row=c.rows[i]
-   if(row.placed){row.status='Filled';row.filled=today()}else{row.status='Placed';row.placed=today()}
+   if(row.placed){row.status='Filled';row.filled=today();adjustStock(c,row,null)}else{row.status='Placed';row.placed=today()}
   })))
+  if(r.status==='Filled')buttons.append(action(r.paid?'Mark unpaid':'Mark paid',()=>save(c=>{c.rows[i].paid=!c.rows[i].paid})))
+  if(r.status==='Filled')p.textContent+=' · '+(r.paid?'Paid':'Unpaid')
   buttons.append(action('Edit',()=>{reset(r);el('entry').open=true;el('customer').focus()}),action('Remove',()=>save(c=>{c.rows[i].removed=true})))
   a.append(name,p,buttons);root.append(a)
  })
  if(!root.children.length)root.textContent=rows.some(r=>!r.removed)?'No matching requests.':'No active requests. Add or restore a customer.'
  const removed=el('removed');removed.replaceChildren()
  el('archiveTitle').textContent='Removed customers ('+rows.filter(r=>r.removed).length+')'
- rows.forEach((r,i)=>{if(!r.removed)return;const a=document.createElement('article'),p=document.createElement('p');p.textContent=r.name+' · '+(r.qty??'TBC')+' '+r.unit+' · '+money(cost(r))+(r.notes?' · '+r.notes:'');a.append(p,action('Restore to waitlist',()=>save(c=>{const row=c.rows[i];delete row.removed;row.status='Waiting';row.placed='';row.filled=''})));removed.append(a)})
+ rows.forEach((r,i)=>{if(!r.removed)return;const a=document.createElement('article'),p=document.createElement('p');p.textContent=r.name+' · '+(r.qty??'TBC')+' '+r.unit+' · '+money(cost(r))+(r.notes?' · '+r.notes:'');a.append(p,action('Restore to waitlist',()=>save(c=>{const row=c.rows[i];delete row.removed;const previous={...row};row.status='Waiting';row.placed='';row.filled='';row.paid=false;adjustStock(c,row,previous)})));removed.append(a)})
  if(!removed.children.length)removed.textContent='No removed customers.'
 }
 el('search').oninput=el('filter').onchange=list
@@ -210,6 +218,9 @@ el('form').onsubmit=e=>{
  check(val('qty')||val('status')==='Waiting','Enter quantity before placing an order')
  save(c=>{
  const r={added:editing?.added??today(),name:val('customer').trim(),notes:val('notes').trim(),phone:val('phone').trim(),qty:val('qty')===''?null:+val('qty'),price:cents(val('price')),unit:val('measure'),status:val('status'),placed:val('placed'),filled:val('filled')}
+ r.paid=editing?.paid??false
+ if(r.status!=='Filled')r.paid=false
+ adjustStock(c,r,editing)
  if(editing)c.rows[crop().rows.indexOf(editing)]=r
  else c.rows.push(r)
  })
