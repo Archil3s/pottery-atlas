@@ -23,6 +23,7 @@ p{margin:7px 0 12px;color:#52665f;font-size:14px}article{overflow-wrap:anywhere}
 <nav id="crops" aria-label="Produce"></nav>
 <section>
 <h2 id="heading"></h2>
+<div class="row"><label>Available stock<input id="stock" type="number" min="0" step=".001" inputmode="decimal" placeholder="Not counted"></label><button id="saveStock">Update stock</button></div><p id="stockSummary"></p>
 <div class="row">
 <label>Price per unit (NZ$)<input id="rate" type="number" min="0" step=".01" inputmode="decimal" placeholder="Unpriced"></label>
 <label>Sell by<select id="unit"><option>punnet</option><option>each</option><option>kg</option><option>bag</option></select></label>
@@ -159,6 +160,10 @@ function render(){renderDev();
   el('crops').append(b)
  })
  el('heading').textContent=crops[index]
+ el('stock').value=crop().stock??''
+ const demand=crop().rows.filter(r=>!r.removed&&r.status!=='Filled').reduce((s,r)=>s+(r.qty??0),0)
+ const unknown=crop().rows.filter(r=>!r.removed&&r.status!=='Filled'&&r.qty===null).length
+ el('stockSummary').textContent='Outstanding: '+demand+' '+crop().unit+(unknown?' · '+unknown+' quantity TBC':'')+(crop().stock==null?' · Stock not counted':' · '+(crop().stock>=demand?'Surplus: '+(crop().stock-demand):'Shortfall: '+(demand-crop().stock)))
  el('rate').value=crop().price===null?'':crop().price/100
  el('unit').value=crop().unit
  for(const id of ['photo','file','batch','search','restore'])el(id).value=''
@@ -196,6 +201,7 @@ el('search').oninput=el('filter').onchange=list
 el('status').onchange=dates
 el('form').oninput=preview
 el('cancel').onclick=()=>reset()
+el('saveStock').onclick=()=>{if(el('stock').reportValidity())save(c=>{c.stock=val('stock')===''?null:Number(val('stock'))})}
 el('save').onclick=()=>{
  if(el('rate').reportValidity())save(c=>{c.price=cents(val('rate'));c.unit=val('unit')})
 }
