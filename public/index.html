@@ -34,6 +34,7 @@ p{margin:7px 0 12px;color:#52665f;font-size:14px}article{overflow-wrap:anywhere}
 <details id="entry" open><summary id="title">New request</summary>
 <form id="form">
 <label>Customer name<input id="customer" required pattern=".*\S.*"></label>
+<label>Contact number<input id="phone" type="tel" autocomplete="off"></label>
 <label>Size / notes<input id="notes" placeholder="Optional size or collection notes"></label>
 <div class="row">
 <label>Quantity<input id="qty" type="number" placeholder="TBC" min=".001" step=".001" value="1" inputmode="decimal"></label>
@@ -115,6 +116,7 @@ function reset(r){
  el('submit').textContent=r?'Save changes':'Add to waitlist'
  el('customer').value=r?.name??''
  el('notes').value=r?.notes??''
+ el('phone').value=r?.phone??''
  el('qty').value=r?r.qty??'':1
  const source=r??crop()
  el('price').value=source.price===null?'':source.price/100
@@ -161,6 +163,7 @@ function list(){
   const a=document.createElement('article'),name=document.createElement('strong'),p=document.createElement('p'),buttons=document.createElement('div')
   name.textContent=r.name+' · '+r.status
   p.textContent=r.qty===null?'Quantity TBC · '+money(r.price)+' per unit · Added '+r.added:r.qty+' '+r.unit+' × '+money(r.price)+' · '+money(cost(r))+' | Added '+r.added+(r.placed?' · Placed '+r.placed:'')+(r.filled?' · Filled '+r.filled:'')
+  if(r.phone){const contact=document.createElement('p'),link=document.createElement('a');link.textContent=r.phone;link.href='tel:'+r.phone.replace(/[^+0-9]/g,'');contact.append(link);a.append(contact)}
   if(r.notes){const note=document.createElement('p');note.textContent=r.notes;a.append(note)}
   buttons.className='row'
   if(!r.filled&&r.qty!==null)buttons.append(action(r.placed?'Mark filled':'Place order',()=>save(c=>{
@@ -183,7 +186,7 @@ el('form').onsubmit=e=>{
  e.preventDefault()
  check(val('qty')||val('status')==='Waiting','Enter quantity before placing an order')
  save(c=>{
- const r={added:editing?.added??today(),name:val('customer').trim(),notes:val('notes').trim(),qty:val('qty')===''?null:+val('qty'),price:cents(val('price')),unit:val('measure'),status:val('status'),placed:val('placed'),filled:val('filled')}
+ const r={added:editing?.added??today(),name:val('customer').trim(),notes:val('notes').trim(),phone:val('phone').trim(),qty:val('qty')===''?null:+val('qty'),price:cents(val('price')),unit:val('measure'),status:val('status'),placed:val('placed'),filled:val('filled')}
  if(editing)c.rows[crop().rows.indexOf(editing)]=r
  else c.rows.push(r)
  })
