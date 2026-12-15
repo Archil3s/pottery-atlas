@@ -1,0 +1,238 @@
+<!doctype html>
+<html lang="en-NZ">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Harvest waitlist · ClipBridge</title>
+<style>
+*{box-sizing:border-box}body{margin:0 auto;padding:32px 16px 80px;max-width:940px;background:#f7f6ee;color:#193c31;font:16px/1.5 system-ui}
+h1,h2{font:normal clamp(36px,6vw,58px) Georgia;margin:10px 0 20px;letter-spacing:-.04em}h2{font-size:28px;margin:6px 0}
+small,label,summary{font-size:14px;font-weight:600}small{color:#86502b;letter-spacing:.1em}
+button,input,textarea,select{font:inherit;border:1px solid #cccec1;border-radius:12px;background:white;color:inherit;padding:11px;max-width:100%;min-width:0}
+button,summary{cursor:pointer}button{font-weight:600}button.active,.primary{background:#194c39;color:white}
+#crops{display:flex;gap:10px;overflow:auto;padding-bottom:10px}#crops button{flex:1 0 144px;text-align:left;padding:6px 6px 12px}
+img,.tile{display:grid;place-items:center;width:100%;height:100px;border-radius:8px;object-fit:cover;background:#eee7d8;color:#794831;font:42px Georgia;margin-bottom:8px}
+section,article,details{background:white;padding:18px;border-radius:16px;margin:12px 0;border:1px solid #e4e4d8}
+.row{display:flex;align-items:center;gap:10px;flex-wrap:wrap}.row>*{flex:1 1 135px}label{display:block;margin:6px 0}label>*{display:block;width:100%;margin-top:4px;font-weight:400}
+p{margin:7px 0 12px;color:#52665f;font-size:14px}article{overflow-wrap:anywhere}strong{font-size:19px}#notice{color:#8a341c}
+</style>
+<small>CLIPBRIDGE &nbsp; / &nbsp; MARLBOROUGH</small>
+<h1>Harvest waitlist</h1>
+<div id="notice" role="alert"></div>
+<main hidden>
+<nav id="crops" aria-label="Produce"></nav>
+<section>
+<h2 id="heading"></h2>
+<div class="row">
+<label>Price per unit (NZ$)<input id="rate" type="number" min="0" step=".01" inputmode="decimal" placeholder="Unpriced"></label>
+<label>Sell by<select id="unit"><option>punnet</option><option>each</option><option>kg</option><option>bag</option></select></label>
+<button id="save">Save defaults</button>
+</div>
+<label>Add or change harvest photo<input type="file" accept="image/*" id="photo"></label>
+<p>Changes to defaults apply to new requests only.</p>
+</section>
+<details id="entry" open><summary id="title">New request</summary>
+<form id="form">
+<label>Customer name<input id="customer" required pattern=".*\S.*"></label>
+<div class="row">
+<label>Quantity<input id="qty" type="number" required min=".001" step=".001" value="1" inputmode="decimal"></label>
+<label>Unit price (NZ$)<input id="price" type="number" min="0" step=".01" inputmode="decimal" placeholder="Unpriced"></label>
+<label>Unit<select id="measure"></select></label>
+</div>
+<div class="row">
+<label>Status<select id="status"><option>Waiting</option><option>Placed</option><option>Filled</option></select></label>
+<label>Placed on<input type="date" id="placed"></label>
+<label>Filled on<input type="date" id="filled"></label>
+</div>
+<p id="total"></p>
+<button class="primary" id="submit">Add to waitlist</button>
+<button type="button" id="cancel">Reset</button>
+</form></details>
+<details><summary>Upload a list of customers</summary>
+<p>For the selected crop, enter one name per line or upload a text or CSV file. Optional columns are quantity and unit price. Omitted values use 1 and the saved price.</p>
+<input type="file" id="file" accept=".csv,.txt">
+<label>Name, quantity, price<textarea rows="4" id="batch" placeholder="Alex,2,5.50"></textarea></label>
+<button id="import">Add to queue</button></details>
+<h2 id="summary"></h2>
+<div class="row"><input type="search" id="search" placeholder="Find a customer" aria-label="Find a customer">
+<select id="filter" aria-label="Filter status"><option>All statuses</option><option>Waiting</option><option>Placed</option><option>Filled</option></select></div>
+<div id="orders"></div>
+<details><summary>Backup and restore</summary>
+<p>Only saved in this browser. Clearing site data removes your list. Keep backups private. They include every crop, customer and photo.</p>
+<button id="backup">Download backup</button>
+<label>Restore from backup<input type="file" id="restore" accept=".json"></label></details>
+</main>
+<script type="module">
+const el=id=>document.getElementById(id)
+const val=id=>el(id).value
+const crops=['Raspberries','Strawberries','Blueberries','Blackberries','Kamo kamo']
+const statuses=['Waiting','Placed','Filled']
+const money=cents=>cents===null?'Unpriced':'$'+(cents/100).toFixed(2)
+const today=()=>new Intl.DateTimeFormat('sv-SE',{timeZone:'Pacific/Auckland'}).format(new Date())
+const cost=r=>r.price===null?null:Math.round(r.qty*r.price)
+const units=Array.from(el('unit').options,o=>o.value)
+el('measure').innerHTML=el('unit').innerHTML
+let db,data,index=0,editing=null
+const crop=()=>data.crops[index]
+function report(error){el('notice').textContent=error.message;el('notice').scrollIntoView()}
+function check(ok,msg){if(!ok)throw Error(msg)}
+function validDate(d){return typeof d==='string' && /^\d{4}-\d\d-\d\d$/.test(d) && !isNaN(Date.parse(d)) && new Date(d).toISOString().startsWith(d)}
+function validate(d){
+ check(d.version===1 && d.crops.length===crops.length,'Invalid backup')
+ for(const c of d.crops){
+  check(Array.isArray(c.rows)&&(!c.photo||/^data:image\/jpeg;base64,[a-zA-Z0-9+/=]+$/.test(c.photo)),'Invalid crop')
+  for(const r of [c,...c.rows]){
+   check(units.includes(r.unit)&&(r.price===null||Number.isSafeInteger(r.price)&&r.price>=0),'Check unit and price')
+   if(r===c)continue
+   check(typeof r.name==='string'&&r.name.trim()&&Number.isFinite(r.qty)&&r.qty>0&&r.qty<=1000000 && Math.abs(Math.round(r.qty*1000)-r.qty*1000)<1e-7 && (r.price===null||Number.isSafeInteger(cost(r))),'Check names and quantities')
+   check(statuses.includes(r.status)&&validDate(r.added)&&(r.status==='Waiting'?r.placed==='':validDate(r.placed))&&(r.status==='Filled'?validDate(r.filled)&&r.filled>=r.placed:r.filled===''),'Check placed and filled dates')
+  }
+ }
+}
+function save(change){
+ const next=structuredClone(data)
+ change(next.crops[index],next)
+ validate(next)
+ const tx=db.transaction('harvest','readwrite'),store=tx.objectStore('harvest')
+ const read=store.get(1)
+ read.onsuccess=()=>{
+  if((read.result?.revision??0)!==data.revision){tx.abort();return}
+  next.revision=data.revision+1
+  store.put(next,1)
+ }
+ tx.onabort=()=>report(Error('Could not save. Check device space or reload if another tab changed the list.'))
+ tx.oncomplete=()=>{data=next;el('notice').textContent='';render()}
+}
+function action(label,fn){
+ const b=document.createElement('button')
+ b.textContent=label;b.onclick=fn;return b
+}
+function reset(r){
+ editing=r??null
+ el('form').reset()
+ el('title').textContent=r?'Edit request':'New request'
+ el('submit').textContent=r?'Save changes':'Add to waitlist'
+ el('customer').value=r?.name??''
+ el('qty').value=r?.qty??1
+ const source=r??crop()
+ el('price').value=source.price===null?'':source.price/100
+ el('measure').value=source.unit
+ el('status').value=r?.status??'Waiting'
+ el('placed').value=r?.placed??''
+ el('filled').value=r?.filled??''
+ dates();preview()
+}
+function dates(){
+ const s=val('status')
+ el('placed').disabled=s==='Waiting'
+ el('filled').disabled=s!=='Filled'
+ el('placed').value=s==='Waiting'?'':val('placed')||today()
+ el('filled').value=s==='Filled'?val('filled')||today():''
+}
+const cents=s=>s===''?null:Math.round(Number(s)*100)
+function preview(){el('total').textContent='Order total · '+money(cost({qty:+val('qty'),price:cents(val('price'))}))}
+function render(){
+ el('crops').replaceChildren()
+ data.crops.forEach((c,i)=>{
+  const b=action(crops[i],()=>{if(i!==index){index=i;render()}})
+  const tile=document.createElement(c.photo?'img':'span')
+  if(c.photo){tile.src=c.photo;tile.alt=''}else{tile.className='tile';tile.textContent=crops[i][0]}
+  b.prepend(tile)
+  b.append(document.createElement('br'),String(c.rows.filter(r=>r.status!=='Filled').length)+' open')
+  b.className=i===index?'active':''
+  el('crops').append(b)
+ })
+ el('heading').textContent=crops[index]
+ el('rate').value=crop().price===null?'':crop().price/100
+ el('unit').value=crop().unit
+ for(const id of ['photo','file','batch','search','restore'])el(id).value=''
+ el('filter').selectedIndex=0
+ reset();list()
+}
+function list(){
+ const rows=crop().rows
+ const counts=statuses.map(s=>rows.filter(r=>r.status===s).length)
+ el('summary').textContent=counts[0]+' waiting · '+counts[1]+' placed · '+counts[2]+' filled'
+ const root=el('orders');root.replaceChildren()
+ rows.forEach((r,i)=>{
+  if((el('filter').selectedIndex&&r.status!==val('filter'))||!r.name.toLowerCase().includes(val('search').toLowerCase()))return
+  const a=document.createElement('article'),name=document.createElement('strong'),p=document.createElement('p'),buttons=document.createElement('div')
+  name.textContent=r.name+' · '+r.status
+  p.textContent=r.qty+' '+r.unit+' × '+money(r.price)+' · '+money(cost(r))+' | Added '+r.added+(r.placed?' · Placed '+r.placed:'')+(r.filled?' · Filled '+r.filled:'')
+  buttons.className='row'
+  if(!r.filled)buttons.append(action(r.placed?'Mark filled':'Place order',()=>save(c=>{
+   const row=c.rows[i]
+   if(row.placed){row.status='Filled';row.filled=today()}else{row.status='Placed';row.placed=today()}
+  })))
+  buttons.append(action('Edit',()=>{reset(r);el('entry').open=true;el('customer').focus()}),action('Remove',()=>{if(confirm('Remove '+r.name+' from '+crops[index]+'?'))save(c=>c.rows.splice(i,1))}))
+  a.append(name,p,buttons);root.append(a)
+ })
+ if(!root.children.length)root.textContent=rows.length?'No matching requests.':'Add your first request above.'
+}
+el('search').oninput=el('filter').onchange=list
+el('status').onchange=dates
+el('form').oninput=preview
+el('cancel').onclick=()=>reset()
+el('save').onclick=()=>{
+ if(el('rate').reportValidity())save(c=>{c.price=cents(val('rate'));c.unit=val('unit')})
+}
+el('form').onsubmit=e=>{
+ e.preventDefault()
+ save(c=>{
+ const r={added:editing?.added??today(),name:val('customer').trim(),qty:+val('qty'),price:cents(val('price')),unit:val('measure'),status:val('status'),placed:val('placed'),filled:val('filled')}
+ if(editing)c.rows[crop().rows.indexOf(editing)]=r
+ else c.rows.push(r)
+ })
+}
+el('file').onchange=async e=>{
+ const i=index,file=e.target.files[0]
+ if(file){const s=await file.text();if(index===i)el('batch').value=s}
+}
+el('import').onclick=()=>{
+ const rows=[]
+ for(const line of val('batch').split(/\r?\n/)){
+  if(!line.trim()||/^name,\s*quantity,\s*price$/i.test(line.trim()))continue
+  const match=line.trim().match(/^(?:"((?:[^"]|"")+)"|([^",]+))(?:,\s*(\d*\.?\d{1,3}|\d+)?)?(?:,\s*(\d+(?:\.\d{1,2})?)?)?$/)
+  check(match,'Check row '+(rows.length+1)+'. Use name, quantity, price.')
+  const [_,quoted,name,q,p]=match
+  rows.push({name:(quoted||name).replaceAll('""','"').trim(),qty:q?+q:1,price:p?cents(p):crop().price,unit:crop().unit,status:'Waiting',added:today(),placed:'',filled:''})
+ }
+ check(rows.length,'Enter at least one name')
+ if(confirm('Add '+rows.length+' requests for '+crops[index]+'?'))save(c=>c.rows.push(...rows))
+}
+el('photo').onchange=async e=>{
+ const file=e.target.files[0],i=index
+ if(!file)return
+ const img=await createImageBitmap(file),canvas=document.createElement('canvas')
+ const scale=Math.min(1,900/Math.max(img.width,img.height))
+ canvas.width=img.width*scale;canvas.height=img.height*scale
+ canvas.getContext('2d').drawImage(img,0,0,canvas.width,canvas.height)
+ img.close()
+ if(i===index)save(c=>c.photo=canvas.toDataURL('image/jpeg',.83))
+}
+el('backup').onclick=()=>{
+ const a=document.createElement('a')
+ a.href=URL.createObjectURL(new Blob([JSON.stringify(data)],{type:'application/json'}))
+ a.download='harvest-'+today()+'.json';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),60000)
+}
+el('restore').onchange=async e=>{
+ if(!e.target.files.length)return
+ const d=JSON.parse(await e.target.files[0].text())
+ validate(d)
+ if(confirm('Replace every crop and request with this backup?'))save((c,next)=>next.crops=d.crops)
+}
+window.onerror=(msg,url,line,col,error)=>report(error||Error(msg))
+window.onunhandledrejection=e=>report(e.reason)
+const request=indexedDB.open('clipbridge-harvest',1)
+request.onupgradeneeded=()=>request.result.createObjectStore('harvest')
+request.onerror=()=>report(request.error)
+request.onsuccess=()=>{
+ db=request.result
+ const read=db.transaction('harvest').objectStore('harvest').get(1)
+ read.onerror=()=>report(read.error)
+ read.onsuccess=()=>{
+ data=read.result??{version:1,revision:0,crops:crops.map((_,i)=>({price:null,unit:i===4?'each':'punnet',rows:[]}))}
+ render();document.querySelector('main').hidden=false
+ }
+}
+</script>
+</html>
