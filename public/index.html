@@ -59,6 +59,7 @@ p{margin:7px 0 12px;color:#52665f;font-size:14px}article{overflow-wrap:anywhere}
 <div class="row"><input type="search" id="search" placeholder="Find a customer" aria-label="Find a customer">
 <select id="filter" aria-label="Filter status"><option>All statuses</option><option>Waiting</option><option>Placed</option><option>Filled</option></select></div>
 <div id="orders"></div>
+<details id="archive"><summary id="archiveTitle">Removed customers</summary><p>Restore a customer as Waiting, keeping their original contact details, quantity and price.</p><div id="removed"></div></details>
 <details><summary>Backup and restore</summary>
 <p>Only saved in this browser. Clearing site data removes your list. Keep backups private. They include every crop, customer and photo.</p>
 <button id="backup">Download backup</button>
@@ -142,7 +143,7 @@ function render(){
   const tile=document.createElement(c.photo?'img':'span')
   if(c.photo){tile.src=c.photo;tile.alt=''}else{tile.className='tile';tile.textContent=crops[i][0]}
   b.prepend(tile)
-  b.append(document.createElement('br'),String(c.rows.filter(r=>r.status!=='Filled').length)+' open')
+  b.append(document.createElement('br'),String(c.rows.filter(r=>!r.removed&&r.status!=='Filled').length)+' open')
   b.className=i===index?'active':''
   el('crops').append(b)
  })
@@ -155,10 +156,11 @@ function render(){
 }
 function list(){
  const rows=crop().rows
- const counts=statuses.map(s=>rows.filter(r=>r.status===s).length)
+ const counts=statuses.map(s=>rows.filter(r=>!r.removed&&r.status===s).length)
  el('summary').textContent=counts[0]+' waiting · '+counts[1]+' placed · '+counts[2]+' filled'
  const root=el('orders');root.replaceChildren()
  rows.forEach((r,i)=>{
+  if(r.removed)return
   if((el('filter').selectedIndex&&r.status!==val('filter'))||!r.name.toLowerCase().includes(val('search').toLowerCase()))return
   const a=document.createElement('article'),name=document.createElement('strong'),p=document.createElement('p'),buttons=document.createElement('div')
   name.textContent=r.name+' · '+r.status
@@ -170,10 +172,14 @@ function list(){
    const row=c.rows[i]
    if(row.placed){row.status='Filled';row.filled=today()}else{row.status='Placed';row.placed=today()}
   })))
-  buttons.append(action('Edit',()=>{reset(r);el('entry').open=true;el('customer').focus()}),action('Remove',()=>{if(confirm('Remove '+r.name+' from '+crops[index]+'?'))save(c=>c.rows.splice(i,1))}))
+  buttons.append(action('Edit',()=>{reset(r);el('entry').open=true;el('customer').focus()}),action('Remove',()=>save(c=>{c.rows[i].removed=true})))
   a.append(name,p,buttons);root.append(a)
  })
- if(!root.children.length)root.textContent=rows.length?'No matching requests.':'Add your first request above.'
+ if(!root.children.length)root.textContent=rows.some(r=>!r.removed)?'No matching requests.':'No active requests. Add or restore a customer.'
+ const removed=el('removed');removed.replaceChildren()
+ el('archiveTitle').textContent='Removed customers ('+rows.filter(r=>r.removed).length+')'
+ rows.forEach((r,i)=>{if(!r.removed)return;const a=document.createElement('article'),p=document.createElement('p');p.textContent=r.name+' · '+(r.qty??'TBC')+' '+r.unit+' · '+money(cost(r))+(r.notes?' · '+r.notes:'');a.append(p,action('Restore to waitlist',()=>save(c=>{const row=c.rows[i];delete row.removed;row.status='Waiting';row.placed='';row.filled=''})));removed.append(a)})
+ if(!removed.children.length)removed.textContent='No removed customers.'
 }
 el('search').oninput=el('filter').onchange=list
 el('status').onchange=dates
