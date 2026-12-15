@@ -84,7 +84,7 @@ function validate(d){
   for(const r of [c,...c.rows]){
    check(units.includes(r.unit)&&(r.price===null||Number.isSafeInteger(r.price)&&r.price>=0),'Check unit and price')
    if(r===c)continue
-   check(typeof r.name==='string'&&r.name.trim()&&(r.qty===null?r.status==="Waiting":Number.isFinite(r.qty)&&r.qty>0&&r.qty<=1000000 && Math.abs(Math.round(r.qty*1000)-r.qty*1000)<1e-7) && (r.price===null||Number.isSafeInteger(cost(r))),'Check names and quantities')
+   check(typeof r.name==='string'&&r.name.trim()&&(r.qty===null?r.status==="Waiting":Number.isFinite(r.qty)&&r.qty>0&&r.qty<=1000000 && Math.abs(Math.round(r.qty*1000)-r.qty*1000)<1e-7) && (r.qty===null||r.price===null||Number.isSafeInteger(cost(r))),'Check names and quantities')
    check(statuses.includes(r.status)&&validDate(r.added)&&(r.status==='Waiting'?r.placed==='':validDate(r.placed))&&(r.status==='Filled'?validDate(r.filled)&&r.filled>=r.placed:r.filled===''),'Check placed and filled dates')
   }
  }
